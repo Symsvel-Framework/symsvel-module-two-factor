@@ -107,3 +107,7 @@ Les écrans du module lisent le nom public avec `getProjectBrand()` du composant
 ## Finitions visuelles de l'enrôlement et des codes de secours
 
 Le cadre blanc du QR local est centré horizontalement dans la carte d'authentification BO/App (`width: fit-content`, `margin: 1rem auto`), avec largeur maximale responsive ; son contraste reste indépendant du thème. La confirmation « J'ai enregistré mes codes » du BO utilise le composant natif `Button` (`variant="success"`, confirmation positive), sans redéfinir sa palette. L'App ne fournit pas encore ce composant : son bouton utilise le style d'authentification existant `.form`. Les actions conservent leurs traductions et leur navigation. Les tests navigateur contrôlent le centrage mesuré du QR ainsi que le parcours codes de secours → confirmation → dashboard sur les deux hôtes. Aucune modification du protocole 2FA ni de la génération des secrets.
+
+## Effacement de sécurité App
+
+`TwoFactorSecurityData` est un contributeur Auth enregistré par le bundle. Dans la transaction de l'identité App, il supprime uniquement les comptes TOTP, codes de secours et challenges de cet utilisateur. Il ne touche jamais au contexte BO. Le verrou transactionnel de l'identité App précède la création et la consommation de challenges afin de ne pas recréer de secrets après neutralisation. Le contrat Auth est consommé depuis `dev-dev` pendant le chantier ; la contrainte stable sera alignée avec la release correspondante. Les tests couvrent le refus, le rollback et l'isolation des contextes.

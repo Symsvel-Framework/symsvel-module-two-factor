@@ -11,7 +11,8 @@ use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Doctrine\Persistence\ManagerRegistry;
 use PHPUnit\Framework\TestCase;
-use SymSvel\Module\Auth\Identity\PrincipalStatus;
+use SymSvel\Module\Auth\Identity\TransactionalPrincipalStatus;
+use SymSvel\Module\TwoFactor\Service\TwoFactorSecurityData;
 use SymSvel\Module\Auth\Token\DbalTokenStore;
 use SymSvel\Module\Auth\Token\TokenFactory;
 use SymSvel\Module\Auth\Token\TokenIssuer;
@@ -59,9 +60,17 @@ final class TwoFactorManagerTest extends TestCase
         $registry->registerOwned(new TwoFactorSettingDefinitionProvider(), 'two-factor', new SettingKeyQualifier());
         $settings = new SettingManager($registry, new SettingRepository($doctrine), $em,
             new SettingSecretCipher('test-settings-crypto'));
-        $status = new class implements PrincipalStatus {
+        $status = new class($connection) implements TransactionalPrincipalStatus {
             public bool $active = true;
+            public int $locks = 0;
+            public function __construct(private Connection $db) {}
             public function isActive(TokenSubject $subject): bool { return $this->active; }
+            public function lockActive(TokenSubject $subject): bool
+            {
+                if (!$this->db->isTransactionActive()) throw new \LogicException('No transaction.');
+                ++$this->locks;
+                return $this->active;
+            }
         };
         $manager = new TwoFactorManager(
             $connection, $settings, new TotpService(), new SecretCipher('test-totp-crypto'),
@@ -223,4 +232,42 @@ final class TwoFactorManagerTest extends TestCase
         }
     }
 
+    public function testAppRetentionGuardAndSecurityDataRemovalAreScopedAndTransactional(): void
+    {
+        [$db, $settings, $manager, $status, $em] = $this->services();
+        try {
+            $settings->set('two-factor.app_required', '1');
+            $settings->flush();
+            $now = new \DateTimeImmutable('@1111111109');
+            $subject = new TokenSubject('app', 7);
+            $status->active = false;
+            self::assertNull($manager->begin($subject, $now));
+            self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM symsvel_2fa_accounts'));
+            $status->active = true;
+            $challenge = $manager->begin($subject, $now);
+            self::assertNotNull($challenge);
+            $manager->begin(new TokenSubject('bo', 7), $now);
+            $manager->begin(new TokenSubject('app', 8), $now);
+            $status->active = false;
+            self::assertNull($manager->complete('app', $challenge->challenge, self::otp((string) $challenge->totpSecret, $now->getTimestamp()), $now));
+            self::assertGreaterThanOrEqual(3, $status->locks);
+            $owner = new TwoFactorSecurityData($db);
+            try {
+                $owner->eraseAppPrincipal(7);
+                self::fail('Removal without a transaction accepted.');
+            } catch (\LogicException) {
+            }
+            $db->beginTransaction();
+            $owner->eraseAppPrincipal(7);
+            $db->rollBack();
+            self::assertSame(3, (int) $db->fetchOne('SELECT COUNT(*) FROM symsvel_2fa_accounts'));
+            $db->transactional(static fn () => $owner->eraseAppPrincipal(7));
+            foreach (['symsvel_2fa_accounts', 'symsvel_2fa_challenges'] as $table) {
+                self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table));
+                self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM '.$table.' WHERE context = ? AND principal_id = ?', ['app', 7]));
+            }
+        } finally {
+            $em->getConnection()->close();
+        }
+    }
 }

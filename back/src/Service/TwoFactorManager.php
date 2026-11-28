@@ -7,6 +7,7 @@ namespace SymSvel\Module\TwoFactor\Service;
 use Doctrine\DBAL\Connection;
 use SymSvel\Module\Auth\Identity\LoginSecondFactorInterface;
 use SymSvel\Module\Auth\Identity\PrincipalStatus;
+use SymSvel\Module\Auth\Identity\TransactionalPrincipalStatus;
 use SymSvel\Module\Auth\Identity\SecondFactorChallenge;
 use SymSvel\Module\Auth\Identity\SecondFactorVerified;
 use SymSvel\Module\Auth\Token\TokenIssuer;
@@ -36,6 +37,10 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
         $required = $subject->context === 'bo'
             || $this->settings->get('two-factor.app_required') === '1';
         return $this->connection->transactional(function () use ($subject, $now, $required): ?SecondFactorChallenge {
+            if ($subject->context === 'app' && $this->principals instanceof TransactionalPrincipalStatus
+                && !$this->principals->lockActive($subject)) {
+                return null;
+            }
             $account = $this->account($subject);
             if (!$required && (!$account || !(bool) $account['enabled'])) {
                 return null;
@@ -97,6 +102,11 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
         // SQLite token store, which intentionally rejects nested transactions.
         $issued = $this->tokens->issueWhen($subject, $now,
             function () use ($subject, $context, $hash, $code, $now, &$codes): bool {
+                // Lock the native App identity before any challenge/account write.
+                $locked = $context === 'app' && $this->principals instanceof TransactionalPrincipalStatus;
+                if ($locked && !$this->principals->lockActive($subject)) {
+                    return false;
+                }
                 // Atomic UPDATE acquires the lock before reading account state
                 // on all supported databases, including SQLite.
                 $affected = $this->connection->executeStatement(
@@ -105,7 +115,7 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
                        AND used_at IS NULL AND expires_at > ? AND attempts < 5',
                     [$hash, $context, $subject->id, self::date($now)],
                 );
-                if ($affected !== 1 || !$this->principals->isActive($subject)) {
+                if ($affected !== 1 || (!$locked && !$this->principals->isActive($subject))) {
                     return false;
                 }
                 $account = $this->account($subject);
