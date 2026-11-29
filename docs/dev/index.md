@@ -114,4 +114,4 @@ Le cadre blanc du QR local est centré horizontalement dans la carte d'authentif
 
 ## Session navigateur App (29/11/2026)
 
-Les tests d'intégration utilisent le transport navigateur Auth et vérifient le retour au dashboard après validation du challenge, affichage unique des codes de secours, puis reload avec cookie HttpOnly. Aucun secret refresh n'est fourni au JavaScript et aucune modification du module 2FA métier n'est nécessaire. La CI de qualification utilise temporairement le commit App 42e1a81ea7ebd18e058a0429fc52a88f913b75a8 ; remettre dev avant merge.
+Les tests d'intégration utilisent le transport navigateur Auth et vérifient le retour au dashboard après validation du challenge, affichage unique des codes de secours, puis reload avec cookie HttpOnly. Aucun secret refresh n'est fourni au JavaScript et aucune modification du module 2FA métier n'est nécessaire. La CI assemble App depuis la branche dev intégrant le transport navigateur.
