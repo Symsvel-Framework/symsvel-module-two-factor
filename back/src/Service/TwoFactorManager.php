@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace SymSvel\Module\TwoFactor\Service;
 
 use Doctrine\DBAL\Connection;
-use SymSvel\Module\Auth\Identity\LoginSecondFactorInterface;
+use SymSvel\Module\Auth\Identity\GuardedLoginSecondFactorInterface;
+use SymSvel\Module\Auth\Identity\ExternalAppGrant;
+use SymSvel\Module\Auth\Identity\ExternalAppProviders;
 use SymSvel\Module\Auth\Identity\PrincipalStatus;
 use SymSvel\Module\Auth\Identity\TransactionalPrincipalStatus;
 use SymSvel\Module\Auth\Identity\SecondFactorChallenge;
@@ -19,7 +21,7 @@ use SymSvel\Module\Settings\Service\SettingManager;
  * Single-use DBAL challenges never create a separate token system.
  * Full sessions are issued only after factor verification.
  */
-final readonly class TwoFactorManager implements LoginSecondFactorInterface
+final readonly class TwoFactorManager implements GuardedLoginSecondFactorInterface
 {
     public function __construct(
         private Connection $connection,
@@ -29,17 +31,36 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
         private RecoveryCodeService $recovery,
         private PrincipalStatus $principals,
         private TokenIssuer $tokens,
+        private ?ExternalAppProviders $externalProviders = null,
     ) {
     }
 
     public function begin(TokenSubject $subject, \DateTimeImmutable $now): ?SecondFactorChallenge
     {
+        $result = $this->beginChallenge($subject, $now, null);
+        return $result === false ? null : $result;
+    }
+
+    public function beginExternal(ExternalAppGrant $grant, \DateTimeImmutable $now): SecondFactorChallenge|false|null
+    {
+        if ($grant->subject->context !== 'app' || $this->externalProviders === null
+            || !$this->principals instanceof TransactionalPrincipalStatus) {
+            return false;
+        }
+        return $this->beginChallenge($grant->subject, $now, $grant);
+    }
+
+    private function beginChallenge(TokenSubject $subject, \DateTimeImmutable $now, ?ExternalAppGrant $grant): SecondFactorChallenge|false|null
+    {
         $required = $subject->context === 'bo'
             || $this->settings->get('two-factor.app_required') === '1';
-        return $this->connection->transactional(function () use ($subject, $now, $required): ?SecondFactorChallenge {
+        return $this->connection->transactional(function () use ($subject, $now, $required, $grant): SecondFactorChallenge|false|null {
             if ($subject->context === 'app' && $this->principals instanceof TransactionalPrincipalStatus
                 && !$this->principals->lockActive($subject)) {
-                return null;
+                return $grant === null ? null : false;
+            }
+            if ($grant !== null && !($this->externalProviders?->allows($grant, $now) ?? false)) {
+                return false;
             }
             $account = $this->account($subject);
             if (!$required && (!$account || !(bool) $account['enabled'])) {
@@ -67,6 +88,8 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
                 'created_at' => self::date($now),
                 'expires_at' => self::date($expires),
                 'attempts' => 0,
+                'external_provider' => $grant?->provider,
+                'external_reference' => $grant?->reference,
             ]);
 
             $needsEnrollment = $account === false || !(bool) $account['enabled'];
@@ -117,6 +140,28 @@ final readonly class TwoFactorManager implements LoginSecondFactorInterface
                 );
                 if ($affected !== 1 || (!$locked && !$this->principals->isActive($subject))) {
                     return false;
+                }
+                // The successful conditional UPDATE owns the challenge lock.
+                // Read its primary proof only now; never trust browser metadata.
+                $primary = $this->connection->fetchAssociative(
+                    'SELECT external_provider, external_reference FROM symsvel_2fa_challenges WHERE token_hash = ? AND context = ? AND principal_id = ?',
+                    [$hash, $context, $subject->id],
+                );
+                if ($primary === false) return false;
+                if ($primary['external_provider'] !== null || $primary['external_reference'] !== null) {
+                    $provider = $primary['external_provider'];
+                    $reference = $primary['external_reference'];
+                    if (!$locked || !is_string($provider) || !preg_match('/^[a-z][a-z0-9-]{0,31}$/D', $provider)
+                        || !is_string($reference) || !preg_match('/^[a-f0-9]{64}$/D', $reference)
+                        || !($this->externalProviders?->allows(new ExternalAppGrant($provider, $subject, $reference), $now) ?? false)) {
+                        // Permanent rejection of this challenge, even if the
+                        // external provider is enabled again before expiry.
+                        $this->connection->executeStatement(
+                            'UPDATE symsvel_2fa_challenges SET used_at = ? WHERE token_hash = ? AND used_at IS NULL',
+                            [self::date($now), $hash],
+                        );
+                        return false;
+                    }
                 }
                 $account = $this->account($subject);
                 if ($account === false) {
