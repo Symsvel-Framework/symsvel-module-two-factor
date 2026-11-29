@@ -111,3 +111,7 @@ Le cadre blanc du QR local est centré horizontalement dans la carte d'authentif
 ## Effacement de sécurité App
 
 `TwoFactorSecurityData` est un contributeur Auth enregistré par le bundle. Dans la transaction de l'identité App, il supprime uniquement les comptes TOTP, codes de secours et challenges de cet utilisateur. Il ne touche jamais au contexte BO. Le verrou transactionnel de l'identité App précède la création et la consommation de challenges afin de ne pas recréer de secrets après neutralisation. Le contrat Auth est consommé depuis `dev-dev` pendant le chantier ; la contrainte stable sera alignée avec la release correspondante. Les tests couvrent le refus, le rollback et l'isolation des contextes.
+
+## Session navigateur App (29/11/2026)
+
+Les tests d'intégration utilisent le transport navigateur Auth et vérifient le retour au dashboard après validation du challenge, affichage unique des codes de secours, puis reload avec cookie HttpOnly. Aucun secret refresh n'est fourni au JavaScript et aucune modification du module 2FA métier n'est nécessaire. La CI assemble App depuis la branche dev intégrant le transport navigateur.
