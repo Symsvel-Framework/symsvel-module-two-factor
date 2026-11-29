@@ -115,3 +115,7 @@ Le cadre blanc du QR local est centré horizontalement dans la carte d'authentif
 ## Session navigateur App (29/11/2026)
 
 Les tests d'intégration utilisent le transport navigateur Auth et vérifient le retour au dashboard après validation du challenge, affichage unique des codes de secours, puis reload avec cookie HttpOnly. Aucun secret refresh n'est fourni au JavaScript et aucune modification du module 2FA métier n'est nécessaire. La CI assemble App depuis la branche dev intégrant le transport navigateur.
+
+## English interface fallback (2026-11-29)
+
+Both 2FA enrollment and challenge routes use the selected UI or browser language, then English. Their inline emergency labels match the English module dictionary. The existing French enrollment and recovery-code E2E explicitly select fr-FR; an additional assembled App test exercises an unsupported browser locale. Session, TOTP and recovery behavior are unchanged. Local CT remains required.

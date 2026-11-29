@@ -14,8 +14,10 @@
     type SecondFactorChallenge
   } from '../../../../api/session';
 
+  const language = $derived($uiLanguage ?? (typeof navigator === 'undefined' ? 'en' : navigator.language));
+
   function tr(key: string, fallback: string): string {
-    return generatedTranslation($uiLanguage, 'bo.two-factor.' + key) ?? fallback;
+    return generatedTranslation(language, 'bo.two-factor.' + key) ?? fallback;
   }
 
   let challenge = $state<SecondFactorChallenge | null>(null);
@@ -66,60 +68,60 @@
         await goto(resolve('/dashboard'), { replaceState: true });
       }
     } catch {
-      error = tr('invalidCode', "Code invalide ou expiré. Vérifiez votre application ou reconnectez-vous.");
+      error = tr('invalidCode', "Invalid or expired code. Check your authenticator app or sign in again.");
     } finally {
       busy = false;
     }
   }
 </script>
 
-<svelte:head><title>{tr('title', "Double authentification")} | {$brandName} BO</title></svelte:head>
+<svelte:head><title>{tr('title', "Two-factor authentication")} | {$brandName} BO</title></svelte:head>
 
 <main class="auth-shell">
   <section class="auth-card">
     <header><strong>{$brandName}</strong><span>BO</span></header>
     {#if recoveryCodes.length}
-      <h1>{tr('recoveryTitle', "Codes de secours")}</h1>
-      <p>{tr('recoveryHint', "Conservez ces codes dans un endroit sûr. Ils ne seront plus affichés.")}</p>
+      <h1>{tr('recoveryTitle', "Recovery codes")}</h1>
+      <p>{tr('recoveryHint', "Keep these codes safe. They will not be shown again.")}</p>
       <ul>
         {#each recoveryCodes as recovery (recovery)}
           <li><code>{recovery}</code></li>
         {/each}
       </ul>
       <div class="recovery-actions">
-        <Button variant="success" onclick={() => goto(resolve('/dashboard'), { replaceState: true })}>{tr('saved', "J'ai enregistré mes codes")}</Button>
+        <Button variant="success" onclick={() => goto(resolve('/dashboard'), { replaceState: true })}>{tr('saved', "I saved my codes")}</Button>
       </div>
     {:else if challenge}
-      <h1>{challenge.enrollment_required ? tr('enroll', "Activer la double authentification") : tr('title', "Double authentification")}</h1>
+      <h1>{challenge.enrollment_required ? tr('enroll', "Enable two-factor authentication") : tr('title', "Two-factor authentication")}</h1>
       {#if challenge.enrollment_required}
-        <p>{tr('qrInstruction', "Scannez ce QR code avec votre application d'authentification TOTP.")}</p>
+        <p>{tr('qrInstruction', "Scan this QR code with your TOTP authenticator app.")}</p>
         {#if qrCode}
           <div class="totp-qr">
-            <img src={qrCode} alt={tr('qrAlt', "QR code de configuration de la double authentification")} width="240" height="240" />
+            <img src={qrCode} alt={tr('qrAlt', "Two-factor authentication setup QR code")} width="240" height="240" />
           </div>
         {:else if qrLoading}
-          <p role="status">{tr('qrLoading', "Génération du QR code…")}</p>
+          <p role="status">{tr('qrLoading', "Generating QR code…")}</p>
         {:else if qrFailed}
-          <p role="status">{tr('qrFailed', "QR code indisponible. Utilisez la configuration manuelle ci-dessous.")}</p>
+          <p role="status">{tr('qrFailed', "QR code unavailable. Use the manual setup below.")}</p>
         {/if}
         {#if challenge.totp_secret}
           <details open={qrFailed}>
-            <summary>{tr('manual', "Configuration manuelle")}</summary>
-            <p>{tr('manualHint', "Si vous ne pouvez pas scanner le QR code, ajoutez cette clé dans votre application :")}</p>
+            <summary>{tr('manual', "Manual setup")}</summary>
+            <p>{tr('manualHint', "If you cannot scan the QR code, add this key to your app:")}</p>
             <code class="totp-secret">{challenge.totp_secret}</code>
           </details>
         {/if}
-        <p>{tr('firstCode', "Une fois le compte ajouté, saisissez son premier code à six chiffres.")}</p>
+        <p>{tr('firstCode', "Once the account is added, enter its first six-digit code.")}</p>
       {:else}
-        <p>{tr('challengeHint', "Saisissez un code TOTP à six chiffres ou un code de secours.")}</p>
+        <p>{tr('challengeHint', "Enter a six-digit TOTP code or a recovery code.")}</p>
       {/if}
       {#if error}<p class="alert" role="alert">{error}</p>{/if}
       <form class="form" onsubmit={submit}>
-        <label for="two-factor-code">{tr('codeLabel', "Code de vérification")}</label>
+        <label for="two-factor-code">{tr('codeLabel', "Verification code")}</label>
         <input id="two-factor-code" type="text" inputmode="text" autocomplete="one-time-code" bind:value={code} required />
-        <button type="submit" disabled={busy}>{busy ? tr('busy', "Vérification…") : tr('submit', "Valider")}</button>
+        <button type="submit" disabled={busy}>{busy ? tr('busy', "Verifying…") : tr('submit', "Confirm")}</button>
       </form>
-      <p><a href={resolve('/login')}>{tr('restart', "Recommencer la connexion")}</a></p>
+      <p><a href={resolve('/login')}>{tr('restart', "Start sign-in again")}</a></p>
     {/if}
   </section>
 </main>

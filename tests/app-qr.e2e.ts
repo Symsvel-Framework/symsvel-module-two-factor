@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ locale: 'fr-FR' });
+
 const challenge = {
 	second_factor_required: true,
 	challenge: 'c'.repeat(43),
@@ -74,4 +76,17 @@ test('App recovery codes reuse the native authentication button styling and rest
 	await expect(page).toHaveURL(/\/dashboard$/);
 	await expect(page.locator('[data-app-shell]')).toBeVisible();
 	expect(refreshes).toBe(1);
+});
+
+ test.describe('English fallback', () => {
+  test.use({ locale: 'es-ES' });
+  test('enrollment uses English for an unsupported locale', async ({ page }) => {
+    await page.route('**/apiopen/auth/browser/login?*', route => route.fulfill({ status: 202, json: challenge }));
+    await page.goto('/login');
+    await page.locator('input[type=email]').fill('user@example.test');
+    await page.locator('input[type=password]').fill('password');
+    await page.locator('form button[type=submit]').click();
+    await expect(page.getByRole('heading', { name: 'Enable two-factor authentication' })).toBeVisible();
+    await expect(page.getByLabel('Verification code')).toBeVisible();
+  });
 });
