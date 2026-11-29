@@ -356,4 +356,50 @@ final class TwoFactorManagerTest extends TestCase
             $em->getConnection()->close();
         }
     }
+
+    public function testSensitiveActionConsumesNativeFactorWithoutIssuingSessionOrEnrolling(): void
+    {
+        [$db, $settings, $manager, $status, $em] = $this->services();
+        try {
+            $subject = new TokenSubject('app', 7);
+            $now = new \DateTimeImmutable('@1111111109');
+            $confirm = static fn (?string $code, \DateTimeImmutable $at): bool =>
+                $db->transactional(static fn (): bool => $manager->confirmAppFactor($subject, $code, $at));
+            self::assertFalse($manager->confirmAppFactor($subject, null, $now));
+            self::assertFalse($confirm(null, $now), 'Unsynchronized policy fails closed.');
+            $settings->set('two-factor.app_required', '0');
+            $settings->flush();
+            self::assertTrue($confirm(null, $now));
+            $settings->set('two-factor.app_required', '1');
+            $settings->flush();
+            self::assertFalse($confirm(null, $now));
+            self::assertSame(0, (int) $db->fetchOne('SELECT COUNT(*) FROM symsvel_2fa_accounts'));
+            $challenge = $manager->begin($subject, $now);
+            self::assertNotNull($challenge);
+            $secret = (string) $challenge->totpSecret;
+            self::assertFalse($confirm(self::otp($secret, $now->getTimestamp()), $now));
+            $enrolled = $manager->complete('app', $challenge->challenge, self::otp($secret, $now->getTimestamp()), $now);
+            self::assertNotNull($enrolled);
+            $settings->set('two-factor.app_required', '0');
+            $settings->flush();
+            $later = $now->modify('+30 seconds');
+            self::assertFalse($confirm(null, $later), 'An enrolled account always needs its factor.');
+            $code = self::otp($secret, $later->getTimestamp());
+            self::assertTrue($confirm($code, $later));
+            self::assertFalse($confirm($code, $later), 'No replay across sensitive actions.');
+            $next = $manager->begin($subject, $later);
+            self::assertNull($manager->complete('app', $next->challenge, $code, $later), 'No replay into login.');
+            $recovery = $enrolled->recoveryCodes[0];
+            self::assertTrue($confirm($recovery, $later));
+            self::assertFalse($confirm($recovery, $later));
+            self::assertNull($manager->complete('app', $next->challenge, $recovery, $later));
+            self::assertSame(1, (int) $db->fetchOne('SELECT COUNT(*) FROM symsvel_auth_access_tokens'));
+            self::assertSame(2, (int) $db->fetchOne('SELECT COUNT(*) FROM symsvel_2fa_challenges'));
+            $status->active = false;
+            self::assertFalse($confirm(self::otp($secret, $now->modify('+60 seconds')->getTimestamp()), $now->modify('+60 seconds')));
+            self::assertFalse($db->transactional(static fn () => $manager->confirmAppFactor(new TokenSubject('bo', 7), null, $now)));
+        } finally {
+            $em->getConnection()->close();
+        }
+    }
 }

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace SymSvel\Module\TwoFactor\Service;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use SymSvel\Module\Auth\Identity\AppFactorConfirmation;
 use SymSvel\Module\Auth\Identity\GuardedLoginSecondFactorInterface;
 use SymSvel\Module\Auth\Identity\ExternalAppGrant;
 use SymSvel\Module\Auth\Identity\ExternalAppProviders;
@@ -21,7 +23,7 @@ use SymSvel\Module\Settings\Service\SettingManager;
  * Single-use DBAL challenges never create a separate token system.
  * Full sessions are issued only after factor verification.
  */
-final readonly class TwoFactorManager implements GuardedLoginSecondFactorInterface
+final readonly class TwoFactorManager implements GuardedLoginSecondFactorInterface, AppFactorConfirmation
 {
     public function __construct(
         private Connection $connection,
@@ -167,43 +169,7 @@ final readonly class TwoFactorManager implements GuardedLoginSecondFactorInterfa
                 if ($account === false) {
                     return false;
                 }
-                $secret = $this->cipher->decrypt((string) $account['secret_ciphertext']);
-                $counter = $this->totp->matchingCounter($secret, $code, $now->getTimestamp());
-                $isEnrollment = !(bool) $account['enabled'];
-                if ($counter !== null) {
-                    if ($account['last_counter'] !== null && $counter <= (int) $account['last_counter']) {
-                        return false;
-                    }
-                    if ($isEnrollment) {
-                        $generated = $this->recovery->generate();
-                        $codes = $generated['plain'];
-                        $this->connection->update('symsvel_2fa_accounts', [
-                            'enabled' => 1,
-                            'enabled_at' => self::date($now),
-                            'last_counter' => $counter,
-                            'recovery_hashes' => json_encode($generated['hashed'], JSON_THROW_ON_ERROR),
-                        ], ['context' => $context, 'principal_id' => $subject->id]);
-                    } else {
-                        $this->connection->update('symsvel_2fa_accounts', [
-                            'last_counter' => $counter,
-                        ], ['context' => $context, 'principal_id' => $subject->id]);
-                    }
-                } else {
-                    if ($isEnrollment) {
-                        return false;
-                    }
-                    $hashes = json_decode((string) $account['recovery_hashes'], true, 32, JSON_THROW_ON_ERROR);
-                    if (!is_array($hashes)) {
-                        throw new \RuntimeException('Corrupt 2FA recovery-code data.');
-                    }
-                    $remaining = $this->recovery->consume($code, $hashes);
-                    if ($remaining === null) {
-                        return false;
-                    }
-                    $this->connection->update('symsvel_2fa_accounts', [
-                        'recovery_hashes' => json_encode($remaining, JSON_THROW_ON_ERROR),
-                    ], ['context' => $context, 'principal_id' => $subject->id]);
-                }
+                if (!$this->verifyFactor($subject, $account, $code, $now, true, $codes)) return false;
                 $this->connection->executeStatement(
                     'UPDATE symsvel_2fa_challenges SET used_at = ? WHERE token_hash = ? AND used_at IS NULL',
                     [self::date($now), $hash],
@@ -215,14 +181,80 @@ final readonly class TwoFactorManager implements GuardedLoginSecondFactorInterfa
         return $issued === null ? null : new SecondFactorVerified($issued, $codes);
     }
 
-    /** @return array<string, mixed>|false */
-    private function account(TokenSubject $subject): array|false
+    /** Auth owns the outer transaction and has already checked the local password. */
+    public function confirmAppFactor(TokenSubject $subject, #[\SensitiveParameter] ?string $code, \DateTimeImmutable $now): bool
     {
-        return $this->connection->fetchAssociative(
-            'SELECT secret_ciphertext, enabled, last_counter, recovery_hashes
-             FROM symsvel_2fa_accounts WHERE context = ? AND principal_id = ?',
-            [$subject->context, $subject->id],
-        );
+        if ($subject->context !== 'app' || !$this->connection->isTransactionActive()
+            || !$this->principals instanceof TransactionalPrincipalStatus || !$this->principals->lockActive($subject)) return false;
+        try {
+            $policy = $this->settings->currentValues(['two-factor.app_required'], true);
+        } catch (\DomainException) {
+            return false;
+        }
+        $account = $this->account($subject, true);
+        if ($account === false || !(bool) $account['enabled']) {
+            // Do not silently bypass a required factor or enroll as part of a profile action.
+            return ($policy['two-factor.app_required'] ?? null) !== '1';
+        }
+        if ($code === null || !preg_match('/^(?:[0-9]{6}|[A-Fa-f0-9]{5}-[A-Fa-f0-9]{5})$/D', $code)) return false;
+        $codes = [];
+        return $this->verifyFactor($subject, $account, $code, $now, false, $codes);
+    }
+
+    /** Share the existing TOTP counter/recovery-code consumption with login. */
+    private function verifyFactor(TokenSubject $subject, array $account, #[\SensitiveParameter] string $code, \DateTimeImmutable $now, bool $allowEnrollment, array &$codes): bool
+    {
+        if (!$allowEnrollment && !(bool) $account['enabled']) return false;
+        $secret = $this->cipher->decrypt((string) $account['secret_ciphertext']);
+        $counter = $this->totp->matchingCounter($secret, $code, $now->getTimestamp());
+        $isEnrollment = !(bool) $account['enabled'];
+        if ($counter !== null) {
+            if ($account['last_counter'] !== null && $counter <= (int) $account['last_counter']) {
+                return false;
+            }
+            if ($isEnrollment) {
+                $generated = $this->recovery->generate();
+                $codes = $generated['plain'];
+                $this->connection->update('symsvel_2fa_accounts', [
+                    'enabled' => 1,
+                    'enabled_at' => self::date($now),
+                    'last_counter' => $counter,
+                    'recovery_hashes' => json_encode($generated['hashed'], JSON_THROW_ON_ERROR),
+                ], ['context' => $subject->context, 'principal_id' => $subject->id]);
+            } else {
+                $this->connection->update('symsvel_2fa_accounts', [
+                    'last_counter' => $counter,
+                ], ['context' => $subject->context, 'principal_id' => $subject->id]);
+            }
+        } else {
+            if ($isEnrollment) {
+                return false;
+            }
+            $hashes = json_decode((string) $account['recovery_hashes'], true, 32, JSON_THROW_ON_ERROR);
+            if (!is_array($hashes)) {
+                throw new \RuntimeException('Corrupt 2FA recovery-code data.');
+            }
+            $remaining = $this->recovery->consume($code, $hashes);
+            if ($remaining === null) {
+                return false;
+            }
+            $this->connection->update('symsvel_2fa_accounts', [
+                'recovery_hashes' => json_encode($remaining, JSON_THROW_ON_ERROR),
+            ], ['context' => $subject->context, 'principal_id' => $subject->id]);
+        }
+        return true;
+    }
+
+    /** @return array<string, mixed>|false */
+    private function account(TokenSubject $subject, bool $lock = false): array|false
+    {
+        $sql = 'SELECT secret_ciphertext, enabled, last_counter, recovery_hashes
+             FROM symsvel_2fa_accounts WHERE context = ? AND principal_id = ?';
+        if ($lock) {
+            if (!$this->connection->isTransactionActive()) throw new \LogicException('Factor lock requires a transaction.');
+            if (!$this->connection->getDatabasePlatform() instanceof SQLitePlatform) $sql .= ' FOR UPDATE';
+        }
+        return $this->connection->fetchAssociative($sql, [$subject->context, $subject->id]);
     }
 
     private static function date(\DateTimeImmutable $date): string
