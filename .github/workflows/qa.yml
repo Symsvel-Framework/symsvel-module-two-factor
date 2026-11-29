@@ -4,8 +4,10 @@ on:
     branches: [dev, main]
   pull_request:
     branches: [dev, main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
 concurrency:
-  group: two-factor-qa-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
