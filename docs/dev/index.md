@@ -107,3 +107,27 @@ Les écrans du module lisent le nom public avec `getProjectBrand()` du composant
 ## Finitions visuelles de l'enrôlement et des codes de secours
 
 Le cadre blanc du QR local est centré horizontalement dans la carte d'authentification BO/App (`width: fit-content`, `margin: 1rem auto`), avec largeur maximale responsive ; son contraste reste indépendant du thème. La confirmation « J'ai enregistré mes codes » du BO utilise le composant natif `Button` (`variant="success"`, confirmation positive), sans redéfinir sa palette. L'App ne fournit pas encore ce composant : son bouton utilise le style d'authentification existant `.form`. Les actions conservent leurs traductions et leur navigation. Les tests navigateur contrôlent le centrage mesuré du QR ainsi que le parcours codes de secours → confirmation → dashboard sur les deux hôtes. Aucune modification du protocole 2FA ni de la génération des secrets.
+
+## Effacement de sécurité App
+
+`TwoFactorSecurityData` est un contributeur Auth enregistré par le bundle. Dans la transaction de l'identité App, il supprime uniquement les comptes TOTP, codes de secours et challenges de cet utilisateur. Il ne touche jamais au contexte BO. Le verrou transactionnel de l'identité App précède la création et la consommation de challenges afin de ne pas recréer de secrets après neutralisation. Le contrat Auth est consommé depuis `dev-dev` pendant le chantier ; la contrainte stable sera alignée avec la release correspondante. Les tests couvrent le refus, le rollback et l'isolation des contextes.
+
+## Session navigateur App (29/11/2026)
+
+Les tests d'intégration utilisent le transport navigateur Auth et vérifient le retour au dashboard après validation du challenge, affichage unique des codes de secours, puis reload avec cookie HttpOnly. Aucun secret refresh n'est fourni au JavaScript et aucune modification du module 2FA métier n'est nécessaire. La CI assemble App depuis la branche dev intégrant le transport navigateur.
+
+## English interface fallback (2026-11-29)
+
+Both 2FA enrollment and challenge routes use the selected UI or browser language, then English. Their inline emergency labels match the English module dictionary. The existing French enrollment and recovery-code E2E explicitly select fr-FR; an additional assembled App test exercises an unsupported browser locale. Session, TOTP and recovery behavior are unchanged. Local CT remains required.
+
+## Authentification externe App (29/11/2026)
+
+TwoFactor implémente GuardedLoginSecondFactorInterface : beginExternal verrouille le compte actif et vérifie le grant via ExternalAppProviders avant tout challenge. La migration Version20261129110001 ajoute deux champs nullable à la table de challenges, external_provider et external_reference ; le mot de passe conserve les deux à NULL. À la completion, le challenge est verrouillé par le CAS natif, puis sa preuve primaire est relue et vérifiée sous le verrou du compte dans la transaction Auth. Fournisseur absent, preuve incomplète, révoquée ou expirée : challenge définitivement consommé, aucun token et aucun changement TOTP. Les parcours BO restent strictement natifs. Pas de token Google, pas de nouvelle table. Downgrade de cette migration interdit : supprimer la liaison pourrait rendre utilisable un challenge externe comme challenge de mot de passe. Tests réels SQLite et Auth, non-régression BO/App. La dépendance Auth utilise désormais `dev-dev`, qui contient les contrats intégrés ; la contrainte stable sera alignée lors de la publication après CT.
+
+## Confirmation d'une action sensible App
+
+Implémentation AppFactorConfirmation pour Auth PR #7. Sous transaction Auth et verrou du propriétaire App, lire la politique persistée avec currentValues(..., true) ; une ligne Settings non synchronisée refuse l'action. Compte enrôlé : TOTP neuf ou code de secours obligatoire même si la politique générale est facultative. Compte non enrôlé : autoriser uniquement si la politique ne l'exige pas, jamais d'enrôlement depuis une opération de profil. La vérification et la consommation partagent désormais la même méthode que le login (compteur TOTP et codes de secours communs). Aucun challenge, session ou jeton supplémentaire ; pas de nouvelle migration. Limitation des tentatives dans AppCredentialConfirmation. Tests SQLite : politique absente, enrôlement incomplet, opt-in, rejeu croisé login/action, secours, compte inactif, BO refusé, aucun token créé. La CI sélectionne explicitement Settings `dev-dev` (alias natif Composer), sans alias racine ni branche feature. La contrainte `^1.0` du module Settings reste inchangée pour respecter le contrat de distribution ; avant publication stable, vérifier que les versions publiées fournissent `currentValues` et les contrats Auth requis. CT multi-SGBD et parcours Users/Google restent à valider.
+
+### Integrated dev dependencies (EN)
+
+Auth is resolved from `dev-dev` and the QA root selects Settings `dev-dev` through its native Composer branch alias. No temporary feature-branch dependency or inline alias is needed. The module retains the Settings `^1.0` distribution constraint; before stable publication, align the released dependency versions with the required `currentValues` and Auth interfaces. The migration and factor behavior are unchanged. Multi-database and real OAuth crash tests remain required.

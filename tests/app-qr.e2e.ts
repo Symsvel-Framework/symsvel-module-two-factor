@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
 
+test.use({ locale: 'fr-FR' });
+
 const challenge = {
 	second_factor_required: true,
 	challenge: 'c'.repeat(43),
@@ -10,7 +12,7 @@ const challenge = {
 };
 
 test('real assembled App creates a local QR PNG during 2FA enrollment', async ({ page }) => {
-	await page.route('**/apiopen/auth/login?*', (route) =>
+	await page.route('**/apiopen/auth/browser/login?*', (route) =>
 		route.fulfill({ status: 202, json: challenge })
 	);
 	await page.goto('/login');
@@ -36,20 +38,24 @@ test('real assembled App creates a local QR PNG during 2FA enrollment', async ({
 });
 
 
-test('App recovery codes reuse the native authentication button styling', async ({ page }) => {
-	await page.route('**/apiopen/auth/login?*', (route) =>
+test('App recovery codes reuse the native authentication button styling and restore the browser session', async ({ page }) => {
+	await page.route('**/apiopen/auth/browser/login?*', (route) =>
 		route.fulfill({ status: 202, json: challenge })
 	);
-	await page.route('**/apiopen/auth/second-factor?*', (route) =>
-		route.fulfill({ status: 200, json: {
+	await page.route('**/apiopen/auth/browser/second-factor?*', (route) =>
+		route.fulfill({ status: 200, headers: { 'Set-Cookie': 'symsvel-app-refresh-local=2fa-qa; HttpOnly; SameSite=Strict; Path=/' }, json: {
 			access_token: 'a'.repeat(43),
-			refresh_token: 'r'.repeat(43),
 			expires_at: '2099-01-01T00:00:00+00:00',
-			refresh_expires_at: '2099-01-01T00:00:00+00:00',
 			token_type: 'Bearer',
 			recovery_codes: ['TEST-CODE-ONE']
 		} })
 	);
+	let refreshes = 0;
+	await page.route('**/apiopen/auth/browser/refresh?*', async route => {
+		refreshes++;
+		expect((await route.request().allHeaders()).cookie).toContain('symsvel-app-refresh-local=2fa-qa');
+		return route.fulfill({ json: { access_token: 'a'.repeat(43), expires_at: '2099-01-01T00:00:00+00:00', token_type: 'Bearer' } });
+	});
 	await page.route('**/api/auth/me?*', (route) =>
 		route.fulfill({ status: 200, json: { id: 7, context: 'app' } })
 	);
@@ -66,4 +72,21 @@ test('App recovery codes reuse the native authentication button styling', async 
 	await expect(confirmation).toHaveAttribute('type', 'button');
 	await confirmation.click();
 	await expect(page).toHaveURL(/\/dashboard$/);
+	await page.reload();
+	await expect(page).toHaveURL(/\/dashboard$/);
+	await expect(page.locator('[data-app-shell]')).toBeVisible();
+	expect(refreshes).toBe(1);
+});
+
+ test.describe('English fallback', () => {
+  test.use({ locale: 'es-ES' });
+  test('enrollment uses English for an unsupported locale', async ({ page }) => {
+    await page.route('**/apiopen/auth/browser/login?*', route => route.fulfill({ status: 202, json: challenge }));
+    await page.goto('/login');
+    await page.locator('input[type=email]').fill('user@example.test');
+    await page.locator('input[type=password]').fill('password');
+    await page.locator('form button[type=submit]').click();
+    await expect(page.getByRole('heading', { name: 'Enable two-factor authentication' })).toBeVisible();
+    await expect(page.getByLabel('Verification code')).toBeVisible();
+  });
 });

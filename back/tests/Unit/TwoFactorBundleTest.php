@@ -19,6 +19,7 @@ final class TwoFactorBundleTest extends TestCase
         $configurator = (new \ReflectionClass(ContainerConfigurator::class))->newInstanceWithoutConstructor();
         (new TwoFactorBundle())->loadExtension([], $configurator, $builder);
 
+        self::assertTrue($builder->getDefinition(\SymSvel\Module\TwoFactor\Service\TwoFactorSecurityData::class)->hasTag('symsvel.auth.app_principal_security_contributor'));
         self::assertTrue($builder->getDefinition(TwoFactorManager::class)->hasTag('symsvel.auth.second_factor'));
         self::assertTrue($builder->getDefinition(TwoFactorSettingDefinitionProvider::class)
             ->hasTag('symsvel.settings.definition_provider'));

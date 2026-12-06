@@ -4,8 +4,10 @@ on:
     branches: [dev, main]
   pull_request:
     branches: [dev, main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
 concurrency:
-  group: two-factor-qa-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   test:
@@ -37,6 +39,8 @@ jobs:
             fi
           done
           export COMPOSER_AUTH="$(php -r 'echo json_encode(["github-oauth" => ["github.com" => getenv("SYMSVEL_READ_TOKEN")]], JSON_THROW_ON_ERROR);')"
+          # Qualify the persisted Settings contract on the integrated dev channel.
+          composer require --no-update 'symsvel-framework/module-settings:dev-dev'
           composer install --no-interaction --prefer-dist --no-progress
           composer audit --locked
       - name: Lint PHP
