@@ -9,7 +9,7 @@
         "symfony/framework-bundle": "^8.1",
         "doctrine/dbal": "^4.3",
         "symsvel-framework/module-auth": "dev-dev",
-        "symsvel-framework/module-settings": "^1.0"
+        "symsvel-framework/module-settings": "dev-dev"
     },
     "autoload": {
         "psr-4": {
@@ -25,7 +25,7 @@
         "phpunit/phpunit": "^13.4",
         "doctrine/orm": "^3.5",
         "symsvel-framework/module-acls": "^1.0",
-        "symsvel-framework/module-mails": "^1.0"
+        "symsvel-framework/module-mails": "dev-dev"
     },
     "scripts": {
         "test": "phpunit -c back/phpunit.xml.dist",
