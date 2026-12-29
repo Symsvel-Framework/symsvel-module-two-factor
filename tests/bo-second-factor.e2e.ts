@@ -56,6 +56,16 @@ test('real assembled BO follows 202 -> 2FA -> dashboard without premature refres
 	const qr = page.getByRole('img', { name: 'QR code de configuration de la double authentification' });
 	await expect(qr).toBeVisible();
 	await expect(qr).toHaveAttribute('src', /^data:image\/png;base64,/);
+	const qrFrame = page.locator('.totp-qr');
+	await expect(qrFrame).toHaveCSS('border-radius', '6px');
+	await expect(qrFrame).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+	const originalTheme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+	await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+	await expect(qrFrame).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+	await page.evaluate((theme) => {
+		if (theme === null) document.documentElement.removeAttribute('data-theme');
+		else document.documentElement.setAttribute('data-theme', theme);
+	}, originalTheme);
 	// Compare the image and card centers rather than relying on a CSS class alone.
 	await expect.poll(() => qr.evaluate((image) => {
 		const card = image.closest('.auth-card')!.getBoundingClientRect();
@@ -67,6 +77,7 @@ test('real assembled BO follows 202 -> 2FA -> dashboard without premature refres
 	await expect(manual).not.toHaveAttribute('open', '');
 	await manual.locator('summary').click();
 	await expect(manual.locator('.totp-secret')).toHaveText(challenge.totp_secret);
+	await expect(manual.locator('.totp-secret')).toHaveCSS('border-radius', '4px');
 
 	expect(challengeCalls).toBe(1);
 	expect(refreshCalls).toBe(0);

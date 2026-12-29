@@ -70,6 +70,7 @@ jobs:
           cp bo/src/routes/two-factor/+page.svelte assembled-bo/src/lib/modules/two-factor/routes/two-factor/+page.svelte
           mkdir -p assembled-bo/src/lib/translations/two-factor
           cp bo/src/lib/translations/*.ts assembled-bo/src/lib/translations/two-factor/
+          cp bo/tests/design-system-translations.test.ts assembled-bo/src/lib/modules/two-factor/design-system-translations.test.ts
           cat > assembled-bo/src/routes/two-factor/+page.svelte <<'ROUTE'
           <script lang="ts">
             import ModulePage from '#lib/modules/two-factor/routes/two-factor/+page.svelte';
@@ -87,6 +88,7 @@ jobs:
           npm run lint
           npm run build
           npx playwright install --with-deps chromium
+          npm run test:unit -- --run --project server src/lib/modules/two-factor/design-system-translations.test.ts
           npx playwright test tests/bo-second-factor.e2e.ts
 
   app-frontend:
