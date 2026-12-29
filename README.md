@@ -82,3 +82,9 @@ SymSvel vous est utile et vous souhaitez me remercier ? **Offrez-moi une bière 
 ## Promotion stable (24/11/2026)
 
 Les contraintes Composer de publication sont stables (`^1.0`), sans modifier le canal `dev`. Publier après les dépendances, leur indexation et les CI vertes. CT stable distinct.
+
+## Promotion stable décembre 2026 / December 2026 stable promotion
+
+FR : la distribution stable utilise des contraintes Composer sémantiques pour les contrats qualifiés, sans dépendance de développement obligatoire. Les versions minimales de cette promotion sont : `module-auth: ^1.2`, `module-settings: ^1.0.3`, `module-mails: ^1.1`. Le canal dev conserve son processus de qualification native. La CI de cette PR doit résoudre les tags réels avant merge ; aucun contournement de stabilité.
+
+EN: the stable distribution uses semantic Composer constraints for qualified contracts, with no mandatory development dependency. The minimum versions for this promotion are listed above. The dev channel retains its native qualification process. This PR must pass CI against the actual tags before merge; no stability bypass.
