@@ -131,3 +131,9 @@ Implémentation AppFactorConfirmation pour Auth PR #7. Sous transaction Auth et 
 ### Integrated dev dependencies (EN)
 
 Auth is resolved from `dev-dev` and the QA root selects Settings `dev-dev` through its native Composer branch alias. No temporary feature-branch dependency or inline alias is needed. The module retains the Settings `^1.0` distribution constraint; before stable publication, align the released dependency versions with the required `currentValues` and Auth interfaces. The migration and factor behavior are unchanged. Multi-database and real OAuth crash tests remain required.
+
+## Design System BO (2026-12-29)
+
+FR : La zone QR conserve un fond blanc dans tous les thèmes pour préserver son contraste ; les marges, rayons des codes et actions consomment les jetons natifs. Les tests navigateur qualifient le rendu QR clair/sombre et la clé manuelle, sans changer l'authentification, les secrets ni les codes de secours. La CI vérifie aussi les dictionnaires FR/EN. Utiliser le BO natif mis à jour avant la synchronisation du module (`symsvel update bo`, puis `symsvel update`). CT visuel clair/sombre et responsive requis.
+
+EN: The QR area retains a white background in every theme to preserve contrast; spacing, code radii and actions consume native tokens. Browser tests qualify QR rendering in light/dark mode and the manual key without changing authentication, secrets or recovery codes. CI also checks FR/EN dictionaries. Update the native BO before synchronizing the module (`symsvel update bo`, then `symsvel update`). Light/dark and responsive visual crash tests are required.

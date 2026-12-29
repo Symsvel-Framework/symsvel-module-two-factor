@@ -88,7 +88,7 @@
           <li><code>{recovery}</code></li>
         {/each}
       </ul>
-      <div class="recovery-actions">
+      <div class="recovery-actions bo-stack bo-u-mt-6">
         <Button variant="success" onclick={() => goto(resolve('/dashboard'), { replaceState: true })}>{tr('saved', "I saved my codes")}</Button>
       </div>
     {:else if challenge}
@@ -127,19 +127,15 @@
 </main>
 
 <style>
-  .recovery-actions {
-    display: grid;
-    margin-top: 1.5rem;
-  }
-
   .totp-qr {
     display: block;
     width: fit-content;
     max-width: 100%;
-    margin: 1rem auto;
-    padding: 0.75rem;
+    margin: var(--bo-space-4) auto;
+    padding: var(--bo-space-3);
+    /* QR quiet zone must stay white regardless of BO theme. */
     background: #fff;
-    border-radius: 0.5rem;
+    border-radius: var(--bo-radius-surface);
   }
 
   .totp-qr img {
@@ -151,20 +147,20 @@
   .totp-secret {
     display: block;
     overflow-wrap: anywhere;
-    margin: 0.5rem 0 1rem;
-    padding: 10px 12px;
+    margin: var(--bo-space-2) 0 var(--bo-space-4);
+    padding: var(--bo-space-2-5) var(--bo-space-3);
     border: 1px solid var(--bo-border);
-    border-radius: 8px;
+    border-radius: var(--bo-radius-control);
     background: var(--bo-surface-muted);
     color: var(--bo-text);
   }
   .auth-card li code {
     display: inline-block;
     overflow-wrap: anywhere;
-    padding: 6px 10px;
-    margin: 3px 0;
+    padding: var(--bo-space-1-5) var(--bo-space-2-5);
+    margin: var(--bo-space-0-75) 0;
     border: 1px solid var(--bo-border);
-    border-radius: 8px;
+    border-radius: var(--bo-radius-control);
     background: var(--bo-surface-muted);
     color: var(--bo-text);
   }
